@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タイクーンゲーム</title>
+
+<style>
+body{margin:0;background:#12121a;color:white;text-align:center;font-family:sans-serif;}
+#titleScreen{height:100vh;display:flex;justify-content:center;align-items:center;flex-direction:column;}
+#gameScreen{display:none;}
+
+#menu{position:fixed;bottom:0;width:100%;display:flex;background:#2a2a40;}
+#menu button{flex:1;padding:8px;}
+
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px;}
+.card{background:#2a2a40;border-radius:10px;padding:6px;font-size:12px;}
+
+.overlay{
+position:fixed;width:100%;height:100%;
+background:black;display:none;
+justify-content:center;align-items:center;
+flex-direction:column;z-index:999;
+}
+
+/* パーティUI */
+#partyUI div{
+  margin:5px;
+  padding:5px;
+  background:#2a2a40;
+  border-radius:8px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- タイトル -->
+<div id="titleScreen">
+<h1>タイクーンゲーム</h1>
+<button onclick="start()">START</button>
+</div>
+
+<!-- ゲーム -->
+<div id="gameScreen">
+コイン:<span id="coins">0</span> |
+RP:<span id="rp">0</span><br>
+<span id="info"></span><br>
+
+<button onclick="tap()">TAP</button>
+<div id="cards"></div>
+
+<div id="menu">
+<button onclick="gacha()">ガチャ</button>
+<button onclick="gacha10()">10連</button>
+<button onclick="gacha100()">100連</button>
+<button onclick="openParty()">編成</button>
+<button onclick="openCollection()">図鑑</button>
+<button onclick="openRP()">RP</button>
+<button onclick="rebirth()">転生</button>
+<button onclick="saveGame()">保存</button>
+<button onclick="openAdmin()">管理</button>
+</div>
+</div>
+
+<!-- ガチャ -->
+<div id="gachaBox" class="overlay">
+<div id="gachaResult"></div>
+<button onclick="skip()">スキップ</button>
+</div>
+
+<!-- 結果 -->
+<div id="resultBox" class="overlay">
+<h2>結果</h2>
+<div id="resultGrid"></div>
+<button onclick="closeResult()">OK</button>
+</div>
+
+<!-- パーティUI -->
+<div id="partyUI" class="overlay">
+<h2>パーティ編成（最大5体）</h2>
+<div id="partyNow"></div>
+<hr>
+<div id="partyList"></div>
+<button onclick="closeParty()">閉じる</button>
+</div>
+
+<!-- 管理 -->
+<div id="admin" class="overlay">
+<input id="code" placeholder="コード">
+<button onclick="checkAdmin()">OK</button>
+<div id="adminMenu"></div>
+<button onclick="closeAdmin()">閉じる</button>
+</div>
+
+<script>
+
+// ===== データ =====
+let gameData={
+coins:0,rp:0,
+chars:{},collection:{},
+party:[],
+lastTime:Date.now()
+};
+
+let rpUp={click:0};
+
+// ===== キャラ =====
+const charList=[
+{name:"スライム",multi:1,rarity:"N",skill:"tapBoost"},
+{name:"ナイト",multi:2,rarity:"R",skill:"crit"},
+{name:"ドラゴン",multi:5,rarity:"SR",skill:"auto"},
+{name:"神龍",multi:10,rarity:"LR",skill:"allBoost"}
+];
+
+// ===== 確率 =====
+const rarityRates={N:60,R:25,SR:10,LR:5};
+
+// ===== スタート =====
+function start(){
+titleScreen.style.display="none";
+gameScreen.style.display="block";
+loadGame();
+update();
+}
+
+// ===== タップ =====
+function tap(){
+let gain=getMulti();
+gain=applySkills(gain);
+gameData.coins+=gain;
+update();
+}
+
+// ===== 倍率 =====
+function getMulti(){
+let m=1;
+gameData.party.forEach(n=>{
+let c=gameData.chars[n];
+let d=charList.find(x=>x.name===n);
+if(!c||!d)return;
+m+=d.multi*c.count*(1+c.lv*0.3);
+});
+return m*(1+rpUp.click);
+}
+
+// ===== スキル =====
+function applySkills(base){
+gameData.party.forEach(n=>{
+let c=gameData.chars[n];
+let d=charList.find(x=>x.name===n);
+if(!c||c.lv<10)return;
+
+if(d.skill==="tapBoost")base*=1.5;
+if(d.skill==="crit"&&Math.random()<0.2)base*=3;
+if(d.skill==="auto")gameData.coins+=base*0.1;
+if(d.skill==="allBoost")base*=2;
+});
+return base;
+}
+
+// ===== ガチャ =====
+function getRarity(){
+let rand=Math.random()*100,sum=0;
+for(let r in rarityRates){
+sum+=rarityRates[r];
+if(rand<sum)return r;
+}
+}
+
+function randomChar(){
+let r=getRarity();
+let pool=charList.filter(c=>c.rarity===r);
+if(pool.length===0)pool=charList;
+return pool[Math.floor(Math.random()*pool.length)].name;
+}
+
+let currentChar=null;
+
+function play(c){
+currentChar=c;
+gachaBox.style.display="flex";
+gachaResult.textContent="...";
+setTimeout(()=>gachaResult.textContent=c,800);
+setTimeout(()=>gachaBox.style.display="none",1500);
+}
+
+function skip(){
+gachaResult.textContent=currentChar;
+setTimeout(()=>gachaBox.style.display="none",200);
+}
+
+function gacha(){
+if(gameData.coins<100)return;
+gameData.coins-=100;
+let c=randomChar();
+play(c);
+setTimeout(()=>addChar(c),1500);
+}
+
+function gacha10(){
+if(gameData.coins<1000)return;
+gameData.coins-=1000;
+let r=[];
+for(let i=0;i<10;i++)r.push(randomChar());
+showResult(r);
+r.forEach(addChar);
+}
+
+function gacha100(){
+if(gameData.coins<10000)return;
+gameData.coins-=10000;
+for(let i=0;i<100;i++)addChar(randomChar());
+}
+
+// ===== 結果 =====
+function showResult(list){
+resultGrid.innerHTML="";
+list.forEach(c=>{
+let d=document.createElement("div");
+d.textContent=c;
+resultGrid.appendChild(d);
+});
+resultBox.style.display="flex";
+}
+function closeResult(){resultBox.style.display="none";}
+
+// ===== キャラ =====
+function addChar(n){
+if(!gameData.chars[n])gameData.chars[n]={count:0,lv:1};
+gameData.chars[n].count++;
+gameData.collection[n]=true;
+update();
+}
+
+// ===== 図鑑 =====
+function openCollection(){
+let txt="図鑑\n";
+charList.forEach(c=>{
+if(gameData.collection[c.name]){
+let lv=gameData.chars[c.name].lv;
+txt+=c.name+" Lv"+lv+"\n";
+}
+});
+alert(txt);
+}
+
+// ===== パーティUI =====
+function openParty(){
+partyUI.style.display="flex";
+renderPartyUI();
+}
+
+function closeParty(){
+partyUI.style.display="none";
+}
+
+function renderPartyUI(){
+
+partyNow.innerHTML="<h3>現在の編成</h3>";
+if(gameData.party.length===0){
+partyNow.innerHTML+="なし";
+}
+
+gameData.party.forEach(name=>{
+partyNow.innerHTML+=`
+<div>
+${name}
+<button onclick="removeFromParty('${name}')">外す</button>
+</div>`;
+});
+
+partyList.innerHTML="<h3>キャラ一覧</h3>";
+
+for(let name in gameData.chars){
+let c=gameData.chars[name];
+partyList.innerHTML+=`
+<div>
+${name} (Lv${c.lv})
+<button onclick="addToParty('${name}')">追加</button>
+</div>`;
+}
+}
+
+function addToParty(name){
+if(gameData.party.includes(name))return alert("編成済み");
+if(gameData.party.length>=5)return alert("5体まで");
+gameData.party.push(name);
+renderPartyUI();
+update();
+}
+
+function removeFromParty(name){
+gameData.party=gameData.party.filter(n=>n!==name);
+renderPartyUI();
+update();
+}
+
+// ===== RP =====
+function openRP(){
+if(gameData.rp>0){
+gameData.rp--;
+rpUp.click+=0.5;
+}
+}
+
+// ===== 転生 =====
+function rebirth(){
+if(gameData.coins<10000)return;
+let gain=Math.floor(gameData.coins/10000);
+gameData.rp+=gain;
+gameData.coins=0;
+gameData.chars={};
+gameData.party=[];
+alert("RP+"+gain);
+update();
+}
+
+// ===== セーブ =====
+function saveGame(){
+gameData.lastTime=Date.now();
+localStorage.setItem("save",JSON.stringify(gameData));
+alert("保存OK");
+}
+
+function loadGame(){
+let d=localStorage.getItem("save");
+if(!d)return;
+gameData=JSON.parse(d);
+let diff=(Date.now()-gameData.lastTime)/1000;
+gameData.coins+=getMulti()*Math.min(diff,3600);
+}
+
+// ===== 管理 =====
+function openAdmin(){admin.style.display="flex";}
+function closeAdmin(){admin.style.display="none";}
+function checkAdmin(){
+if(code.value==="T26438"){
+adminMenu.innerHTML=`
+<button onclick="gameData.coins+=10000">+10000</button>
+<button onclick="gameData.rp+=10">RP+10</button>`;
+}
+}
+
+// ===== 更新 =====
+function update(){
+coins.textContent=Math.floor(gameData.coins);
+rp.textContent=gameData.rp;
+info.textContent="編成:"+gameData.party.join(",");
+
+cards.innerHTML="";
+for(let c in gameData.chars){
+let d=document.createElement("div");
+d.className="card";
+d.textContent=c+" Lv"+gameData.chars[c].lv+" x"+gameData.chars[c].count+(gameData.chars[c].lv===10?"★":"");
+cards.appendChild(d);
+}
+}
+
+// 自動セーブ
+setInterval(saveGame,30000);
+
+</script>
+</body>
+</html>
